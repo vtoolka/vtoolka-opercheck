@@ -5,3 +5,18 @@ test('общее объединяется, источники остаются',
 test('разные требования не объединяются молча',()=>{for(const x of [{qty:'2'},{unit:'набор'},{mode:'open'},{mode:'sealed'},{condition:'По запросу'},{role:'Сестра'},{when:'При входе'}]){const [r]=merge([t('А'),t('Б',x)]);a.equal(r.conflict,true);a.equal(r.variants.length,2)}});
 test('пункты на каждую операцию остаются отдельными',()=>{const r=merge([t('А',{shared:false}),t('Б',{shared:false})]);a.equal(r.length,2);a.notEqual(r[0].key,r[1].key)});
 test('площадки и профили разделены',()=>{a.equal(merge([t('А'),t('Б',{}, {venue:'W'}),t('В',{}, {surgeon:'Q'})]).length,3)});
+
+test('two clicks show two units, minus to zero hides quantity',()=>{
+ const {nextQuantity,quantityText}=require('./logic.js');
+ a.equal(quantityText({qty:''}),'');
+ const two=nextQuantity(nextQuantity('',1),1);
+ a.equal(quantityText({qty:two}),'2 шт.');
+ a.equal(nextQuantity(nextQuantity(two,-1),-1),'');
+ a.equal(nextQuantity('',-1),'');
+});
+test('simple rows preserve order, quantities and distinct checkboxes',()=>{
+ const {checklistRows,quantityText}=require('./logic.js');
+ const rows=checklistRows([{id:'t',name:'Рино',items:[{id:'a',name:'Подготовить пьезо',qty:''},{id:'b',name:'ПДС',qty:'2'}]}]);
+ a.deepEqual(rows.map(x=>[x.name,quantityText(x)]),[['Подготовить пьезо',''],['ПДС','2 шт.']]);
+ a.notEqual(rows[0].key,rows[1].key);
+});

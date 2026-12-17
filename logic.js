@@ -19,6 +19,24 @@ function merge(templates){
  }
  return rows.map(r=>r.variants?{...r,conflict:r.variants.length>1,key:JSON.stringify([r.key,r.variants.map(v=>v.sig).sort()])}:r)
 }
-const api={norm,cats,modes,text,merge};
+function nextQuantity(value,delta){
+ const number=Number(value), current=Number.isFinite(number)&&number>0?number:0;
+ const result=current+delta;
+ return result>0 ? String(result):'';
+}
+function quantityText(row){
+ const value=String(row.qty??'').trim();
+ return value?value+' '+(row.unit||'шт.'):'';
+}
+function legacyDetail(row){
+ return [modes[row.mode],row.role&&'Кто: '+row.role,row.when&&'Когда: '+row.when,row.condition&&'Если: '+row.condition].filter(Boolean).join(' · ');
+}
+function checklistRows(templates){
+ return merge(templates).flatMap(row=>row.conflict?row.variants.map(variant=>({
+ ...variant,conflict:true,name:row.name+' ('+variant.sources.join(', ')+')',
+ key:JSON.stringify([row.key,variant.sig])
+ })):row);
+}
+const api={norm,cats,modes,text,merge,nextQuantity,quantityText,legacyDetail,checklistRows};
 if(typeof module==='undefined') g.OperCheck=api;else module.exports=api;
 })(globalThis);
