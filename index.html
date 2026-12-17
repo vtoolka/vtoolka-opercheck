@@ -57,12 +57,20 @@ a{color:var(--accent);text-underline-offset:2px}
 .paper-viewport{width:100%;overflow-x:auto;padding:2px 1px 10px}
 @media(max-width:650px){.guide-steps{grid-template-columns:1fr}}
 @media print{.preview-scale{display:none!important}.paper-a4{width:100%!important;padding:6% 9%!important}.paper-viewport{overflow:visible;padding:0}}
+
+button.danger{color:#9f2222;border-color:#eac9c9}
+button.danger:hover{background:#fff1f1;border-color:#c97474}
+button.danger-solid{background:#a32121;color:#fff;border-color:#a32121}
+button.danger-solid:hover{background:#821c1c;color:#fff}
+.delete-confirm{border:1px solid #eac9c9;background:#fff7f7;border-radius:10px;margin:6px 0 12px;padding:9px 12px}
+.delete-confirm p{margin:0;font-weight:600}
+.delete-confirm .actions{margin:8px 0 0}
 </style></head><body>
 <header><div class="wrap"><div class="brand">ВТУЛКА / OPERCHECK</div><h1>Карта подготовки к операции</h1><p>Соберите инструменты, расходники и действия из своих шаблонов.</p></div></header>
 <main class="wrap"><nav aria-label="Режим"><button id="case">Чек-лист</button><button id="library">Шаблоны</button><button id="help" aria-expanded="false" aria-controls="guide">Как пользоваться</button><button id="about" aria-expanded="false" aria-controls="project">О проекте</button></nav>
 <section class="card no-print" id="guide" hidden aria-labelledby="guide-title"><h2 id="guide-title">Как пользоваться</h2>
 <div class="guide-steps">
-<section><h3>1. Создайте шаблон</h3><p>Откройте «Шаблоны» → «Создать шаблон». Дайте ему название и добавьте по одной строке на каждый инструмент, расходник или действие. Например: «Подготовить пьезо» или «ПДС».</p><p>Два нажатия на «+» дадут «2 шт.». «−» уменьшает количество. Если число не нужно, оставьте поле пустым: в списке и Word ничего лишнего не появится. Чтобы шаблон остался в браузере, нажмите «Сохранить».</p></section>
+<section><h3>1. Создайте шаблон</h3><p>Откройте «Шаблоны» → «Создать шаблон». Дайте ему название и добавьте по одной строке на каждый инструмент, расходник или действие. Например: «Подготовить пьезо» или «ПДС».</p><p>Два нажатия на «+» дадут «2 шт.». «−» уменьшает количество. Если число не нужно, оставьте поле пустым: в списке и Word ничего лишнего не появится. Чтобы шаблон остался в браузере, нажмите «Сохранить». Убрать ненужный шаблон можно кнопкой «Удалить» в списке «Шаблоны».</p></section>
 <section><h3>2. Посмотрите лист А4</h3><p>На компьютере лист виден справа от редактора. На телефоне нажмите «Предпросмотр Word», а чтобы продолжить ввод, нажмите «Вернуться к редактированию». Текст, количество и квадраты обновляются сразу, без сохранения.</p><p>В меню «Масштаб» выберите «По ширине», чтобы видеть весь лист, или 125%, 150%, 200%, чтобы рассмотреть детали. Увеличенный лист можно прокручивать вбок. Масштаб меняет только вид на экране, не размер листа в Word.</p></section>
 <section><h3>3. Соберите чек-лист или распечатайте</h3><p>В разделе «Чек-лист» выберите один или несколько шаблонов и отмечайте готовое. Для следующей операции нажмите «Сбросить отметки».</p><p>«Скачать Word» есть у каждого сохранённого шаблона и в собранном чек-листе. В файле все квадраты пустые, даже если вы уже поставили галочки на сайте. Можно открыть файл на компьютере и распечатать на А4.</p></section>
 <section class="storage-note"><h3>Где хранятся шаблоны и отметки</h3><p>Только на устройстве, в том браузере и профиле, где вы их сохранили. Закрыли вкладку и снова открыли ту же ссылку в том же браузере и профиле? Списки останутся.</p><p><strong>Между устройствами данные не переносятся.</strong> Создали шаблон в Safari или Chrome на iPhone, а потом открыли ссылку на компьютере? Там этих шаблонов не будет, даже если в Chrome выполнен вход в тот же аккаунт Google. Safari и Chrome на одном телефоне тоже хранят списки отдельно.</p><p>Для работы выбирайте один обычный браузер: в приватном режиме или после очистки данных сайта списки могут исчезнуть. Word можно перенести на другое устройство и распечатать, но файл не добавит шаблон обратно в Оперчек. Не вносите данные пациентов.</p></section>
@@ -187,9 +195,36 @@ function render(){
  out.replaceChildren();$('case').setAttribute('aria-pressed',view==='case');$('library').setAttribute('aria-pressed',view==='library');
  if(view==='case')showCase();else if(draft)edit();else library();
 }
+function removeTemplate(t){
+ const before=s;
+ const templates=s.templates.filter(x=>x.id!==t.id);
+ const pick=s.pick.filter(id=>id!==t.id);
+ const done=pick.length===s.pick.length?s.done:Object.fromEntries(
+  checklistRows(pick.map(id=>templates.find(x=>x.id===id)).filter(Boolean)).filter(row=>s.done[row.key]&&!row.conflict).map(row=>[row.key,true])
+ );
+ s={...s,templates,pick,done};
+ if(!save()){s=before;return}
+ if(draft?.id===t.id)draft=null;
+ render();say('Шаблон «'+t.name+'» удалён.');
+}
+function removeButton(t,container,title='Удалить шаблон'){
+ let trigger;
+ trigger=b(title,()=>{
+  out.querySelector('.delete-confirm')?.remove();
+  const panel=e('div',null,{className:'delete-confirm'});
+  panel.setAttribute('role','group');panel.setAttribute('aria-label','Подтверждение удаления');
+  const cancel=b('Не удалять',()=>{panel.remove();trigger.focus()});
+  const yes=b('Да, удалить',()=>removeTemplate(t));yes.classList.add('danger','danger-solid');
+  panel.append(e('p','Удалить «'+t.name+'» из этого браузера?'),group(cancel,yes));
+  container.append(panel);cancel.focus();
+ });
+ trigger.classList.add('danger');
+ if(title==='Удалить')trigger.setAttribute('aria-label','Удалить шаблон «'+t.name+'»');
+ return trigger;
+}
 function library(){
  const card=e('section',null,{className:'card'});card.append(e('h2','Шаблоны'),group(b('Создать шаблон',add,true)));
- for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{previewMode=false;draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t])))));card.append(row)}
+ for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{previewMode=false;draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t]))),removeButton(t,row,'Удалить')));card.append(row)}
  if(!s.templates.length)card.append(e('p','Создайте первый шаблон. Например: «Ринопластика».',{className:'empty-hint'}));
  out.append(card)
 }
@@ -267,9 +302,8 @@ function edit(){
   minus.setAttribute('aria-label','Уменьшить количество для пункта '+(i+1));plus.setAttribute('aria-label','Увеличить количество для пункта '+(i+1));del.setAttribute('aria-label','Удалить пункт '+(i+1));
   row.append(input,e('div',null,{className:'counter'}));row.lastChild.append(minus,count,plus,del);rows.append(row);
  }
- const release=()=>{s.pick=s.pick.filter(z=>z!==draft.id);s.done={}};
  const commands=group(e('button','Сохранить',{type:'submit',className:'primary'}),b('Отмена',()=>{draft=null;render()}));
- if(editing)commands.append(b('Удалить шаблон',()=>{if(confirm('Удалить этот шаблон?')){s.templates=s.templates.filter(t=>t.id!==draft.id);release();draft=null;save();render()}}));
+ if(editing)commands.append(removeButton(s.templates.find(t=>t.id===draft.id),form));
  const addLine=b('+ Добавить строку',()=>{draft.items.push(blank());render();out.querySelector('.editor-row:last-child input')?.focus()});
  addLine.classList.add('add-line');commands.classList.add('editor-actions');
  form.append(rows,addLine,commands);

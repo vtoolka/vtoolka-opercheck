@@ -31,9 +31,36 @@ function render(){
  out.replaceChildren();$('case').setAttribute('aria-pressed',view==='case');$('library').setAttribute('aria-pressed',view==='library');
  if(view==='case')showCase();else if(draft)edit();else library();
 }
+function removeTemplate(t){
+ const before=s;
+ const templates=s.templates.filter(x=>x.id!==t.id);
+ const pick=s.pick.filter(id=>id!==t.id);
+ const done=pick.length===s.pick.length?s.done:Object.fromEntries(
+  checklistRows(pick.map(id=>templates.find(x=>x.id===id)).filter(Boolean)).filter(row=>s.done[row.key]&&!row.conflict).map(row=>[row.key,true])
+ );
+ s={...s,templates,pick,done};
+ if(!save()){s=before;return}
+ if(draft?.id===t.id)draft=null;
+ render();say('Шаблон «'+t.name+'» удалён.');
+}
+function removeButton(t,container,title='Удалить шаблон'){
+ let trigger;
+ trigger=b(title,()=>{
+  out.querySelector('.delete-confirm')?.remove();
+  const panel=e('div',null,{className:'delete-confirm'});
+  panel.setAttribute('role','group');panel.setAttribute('aria-label','Подтверждение удаления');
+  const cancel=b('Не удалять',()=>{panel.remove();trigger.focus()});
+  const yes=b('Да, удалить',()=>removeTemplate(t));yes.classList.add('danger','danger-solid');
+  panel.append(e('p','Удалить «'+t.name+'» из этого браузера?'),group(cancel,yes));
+  container.append(panel);cancel.focus();
+ });
+ trigger.classList.add('danger');
+ if(title==='Удалить')trigger.setAttribute('aria-label','Удалить шаблон «'+t.name+'»');
+ return trigger;
+}
 function library(){
  const card=e('section',null,{className:'card'});card.append(e('h2','Шаблоны'),group(b('Создать шаблон',add,true)));
- for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{previewMode=false;draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t])))));card.append(row)}
+ for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{previewMode=false;draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t]))),removeButton(t,row,'Удалить')));card.append(row)}
  if(!s.templates.length)card.append(e('p','Создайте первый шаблон. Например: «Ринопластика».',{className:'empty-hint'}));
  out.append(card)
 }
@@ -111,9 +138,8 @@ function edit(){
   minus.setAttribute('aria-label','Уменьшить количество для пункта '+(i+1));plus.setAttribute('aria-label','Увеличить количество для пункта '+(i+1));del.setAttribute('aria-label','Удалить пункт '+(i+1));
   row.append(input,e('div',null,{className:'counter'}));row.lastChild.append(minus,count,plus,del);rows.append(row);
  }
- const release=()=>{s.pick=s.pick.filter(z=>z!==draft.id);s.done={}};
  const commands=group(e('button','Сохранить',{type:'submit',className:'primary'}),b('Отмена',()=>{draft=null;render()}));
- if(editing)commands.append(b('Удалить шаблон',()=>{if(confirm('Удалить этот шаблон?')){s.templates=s.templates.filter(t=>t.id!==draft.id);release();draft=null;save();render()}}));
+ if(editing)commands.append(removeButton(s.templates.find(t=>t.id===draft.id),form));
  const addLine=b('+ Добавить строку',()=>{draft.items.push(blank());render();out.querySelector('.editor-row:last-child input')?.focus()});
  addLine.classList.add('add-line');commands.classList.add('editor-actions');
  form.append(rows,addLine,commands);
