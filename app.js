@@ -6,6 +6,10 @@ const clone=x=>JSON.parse(JSON.stringify(x)), uid=()=>crypto.randomUUID?.()??Mat
 const blank=()=>({id:uid(),name:'',qty:''});
 let s={templates:[],pick:[],done:{}}, view='case', draft=null;
 try{const x=JSON.parse(localStorage.getItem(key));if(x&&Array.isArray(x.templates)&&Array.isArray(x.pick)&&x.done)s=x}catch{say('Хранилище браузера недоступно.')}
+if(s.templates.some(t=>t.demo===true)){
+ const ids=new Set(s.templates.filter(t=>t.demo===true).map(t=>t.id));
+ s.templates=s.templates.filter(t=>!ids.has(t.id));s.pick=s.pick.filter(id=>!ids.has(id));save();
+}
 function say(x){msg.textContent=x;msg.hidden=!x}
 function save(){try{localStorage.setItem(key,JSON.stringify(s));return true}catch{say('Не удалось сохранить в браузере. Не закрывайте страницу.');return false}}
 function e(tag,t,p){const x=document.createElement(tag);if(t!=null)x.textContent=t;return Object.assign(x,p)}
@@ -23,14 +27,13 @@ $('case').onclick=()=>go('case');$('library').onclick=()=>go('library');
 const label=t=>[t.name,t.surgeon,t.venue].filter(Boolean).join(' · ');
 function check(t,on,change,disabled=false){const c=e('input',null,{type:'checkbox',checked:on,disabled,onchange:()=>change(c.checked)}),l=e('label',null,{className:'check'});if(typeof t==='string')t=e('span',t);l.append(t,c);return l}
 function add(){draft={id:uid(),name:'',items:[blank()]};go('library')}
-function demo(){if(s.templates.some(t=>t.demo)){if(!confirm('Открыть пример? Текущие отметки будут сброшены.'))return;s.pick=s.templates.filter(t=>t.demo).map(t=>t.id);s.done={};save();go('case');return} const make=(name,extra)=>({id:uid(),name,demo:true,items:extra==='А'?[{...blank(),name:'Подготовить пьезо'},{...blank(),name:'ПДС',qty:'2'}]:[{...blank(),name:'Проверить список расходников'}]});const a=[make('Учебный шаблон А','А'),make('Учебный шаблон Б','Б')];s.templates.push(...a);s.pick=a.map(t=>t.id);s.done={};save();go('case')}
 function render(){
  out.replaceChildren();$('case').setAttribute('aria-pressed',view==='case');$('library').setAttribute('aria-pressed',view==='library');
  if(view==='case')showCase();else if(draft)edit();else library();
 }
 function library(){
- const card=e('section',null,{className:'card'});card.append(e('h2','Шаблоны'),group(b('Создать шаблон',add,true),b('Открыть учебный пример',demo)));
- for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),b('Редактировать',()=>{draft=clone(t);render()}));card.append(row)}
+ const card=e('section',null,{className:'card'});card.append(e('h2','Шаблоны'),group(b('Создать шаблон',add,true)));
+ for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t])))));card.append(row)}
  if(!s.templates.length)card.append(e('p','Например: «Ринопластика».'));
  out.append(card)
 }
@@ -64,24 +67,35 @@ function edit(){
  };
  sec.append(form);out.append(sec);
 }
+function downloadWord(title,rows){
+ let url;
+ try{
+  const bytes=OperCheckWord.create(title,rows.map(r=>({name:r.conflict?'Уточнить: '+r.name:r.name,quantity:quantityText(r),detail:legacyDetail(r)})));
+  url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
+  const filename=title.replace(/[<>:"/\\|?*\u0000-\u001F]/g,' ').trim().replace(/[. ]+$/,'').slice(0,90)||'Подготовка к операции';
+  const link=e('a',null,{href:url,download:filename+'.docx'});
+  link.hidden=true;document.body.append(link);
+  try{link.click()}finally{link.remove()}
+ }catch{say('Не удалось создать Word. Можно распечатать чек-лист из браузера.')}
+ finally{if(url)setTimeout(()=>URL.revokeObjectURL(url),60000)}
+}
 async function copy(value){
  try{await navigator.clipboard.writeText(value);say('Чек-лист скопирован.')}
  catch{out.querySelector('.copy')?.remove();const a=e('textarea',value,{rows:10,readOnly:true,className:'copy'});a.setAttribute('aria-label','Текст для копирования');out.append(a);a.focus();a.select();say('Текст выделен. Скопируйте его вручную.')}
 }
 function showCase(){
  const picks=e('section',null,{className:'card no-print'});picks.append(e('h2','Выберите шаблоны'));
- if(!s.templates.length){picks.append(e('p','Составьте свой шаблон или попробуйте вымышленный пример.'),group(b('Создать шаблон',add,true),b('Открыть учебный пример',demo)));out.append(picks);return}
+ if(!s.templates.length){picks.append(e('p','Создайте первый шаблон, чтобы собрать чек-лист.'),group(b('Создать шаблон',add,true)));out.append(picks);return}
  const ts=s.pick.map(id=>s.templates.find(t=>t.id===id)).filter(Boolean),first=ts[0];
- for(const t of s.templates)picks.append(check(label(t),s.pick.includes(t.id),c=>{s.pick=c?[...s.pick,t.id]:s.pick.filter(z=>z!==t.id);s.done={};save();render()},!!first&&!s.pick.includes(t.id)&&(Boolean(t.demo)!==Boolean(first.demo)||ts.some(q=>q.venue&&t.venue&&(norm(q.venue)!==norm(t.venue)||norm(q.surgeon)!==norm(t.surgeon))))));
+ for(const t of s.templates)picks.append(check(label(t),s.pick.includes(t.id),c=>{s.pick=c?[...s.pick,t.id]:s.pick.filter(z=>z!==t.id);s.done={};save();render()},!!first&&!s.pick.includes(t.id)&&(ts.some(q=>q.venue&&t.venue&&(norm(q.venue)!==norm(t.venue)||norm(q.surgeon)!==norm(t.surgeon))))));
  out.append(picks);if(!first)return;
  const rows=checklistRows(ts), sec=e('section',null,{className:'card'}), meter=e('small');
- const title=ts.map(label).join(' + '), demoText=first.demo?'Учебный пример. Не для клинического применения.':'';
+ const title=ts.map(label).join(' + ');
  const progress=()=>meter.textContent='Готово: '+rows.filter(r=>!r.conflict&&s.done[r.key]).length+'/'+rows.filter(r=>!r.conflict).length;
  const line=r=>[r.conflict?'Уточнить: '+r.name:r.name,legacyDetail(r),quantityText(r)].filter(Boolean).join(' · ');
  progress();sec.append(e('h2','Чек-лист подготовки'),e('p',title,{className:'subtitle'}),meter);
- if(demoText)sec.append(e('p',demoText,{className:'alert'}));
- const lines=()=>['Чек-лист подготовки',title,demoText,...rows.map(r=>(s.done[r.key]?'[x] ':'[ ] ')+line(r))].filter(Boolean).join('\n');
- const menu=group(b('Скопировать',()=>copy(lines()),true),b('Печать',()=>window.print()),b('Сбросить отметки',()=>{s.done={};save();render()}));menu.classList.add('no-print');sec.append(menu);
+ const lines=()=>['Чек-лист подготовки',title,...rows.map(r=>(s.done[r.key]?'[x] ':'[ ] ')+line(r))].filter(Boolean).join('\n');
+ const menu=group(b('Скачать Word',()=>downloadWord(title,rows),true),b('Скопировать',()=>copy(lines())),b('Печать',()=>window.print()),b('Сбросить отметки',()=>{s.done={};save();render()}));menu.classList.add('no-print');sec.append(menu);
  for(const r of rows){
   const body=e('span',null,{className:'item-label'}),name=e('span',r.conflict?'Уточнить: '+r.name:r.name,{className:'item-name'}),qty=quantityText(r),detail=legacyDetail(r);
   body.append(name);if(qty)body.append(e('span',qty,{className:'qty-badge'}));if(detail)name.append(e('small',detail));
