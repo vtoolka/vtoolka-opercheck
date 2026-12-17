@@ -4,7 +4,7 @@ const {norm,nextQuantity,quantityText,checklistRows,legacyDetail}=OperCheck;
 const $=id=>document.getElementById(id), out=$('view'), msg=$('msg'), key='vtoolka-opercheck-v1';
 const clone=x=>JSON.parse(JSON.stringify(x)), uid=()=>crypto.randomUUID?.()??Math.random().toString(36).slice(2)+Date.now();
 const blank=()=>({id:uid(),name:'',qty:''});
-let s={templates:[],pick:[],done:{}}, view='case', draft=null;
+let s={templates:[],pick:[],done:{}}, view='case', draft=null, previewMode=false;
 try{const x=JSON.parse(localStorage.getItem(key));if(x&&Array.isArray(x.templates)&&Array.isArray(x.pick)&&x.done)s=x}catch{say('Хранилище браузера недоступно.')}
 if(s.templates.some(t=>t.demo===true)){
  const ids=new Set(s.templates.filter(t=>t.demo===true).map(t=>t.id));
@@ -26,51 +26,98 @@ function go(v){info(null);view=v;render()}
 $('case').onclick=()=>go('case');$('library').onclick=()=>go('library');
 const label=t=>[t.name,t.surgeon,t.venue].filter(Boolean).join(' · ');
 function check(t,on,change,disabled=false){const c=e('input',null,{type:'checkbox',checked:on,disabled,onchange:()=>change(c.checked)}),l=e('label',null,{className:'check'});if(typeof t==='string')t=e('span',t);l.append(t,c);return l}
-function add(){draft={id:uid(),name:'',items:[blank()]};go('library')}
+function add(){previewMode=false;draft={id:uid(),name:'',items:[blank()]};go('library')}
 function render(){
  out.replaceChildren();$('case').setAttribute('aria-pressed',view==='case');$('library').setAttribute('aria-pressed',view==='library');
  if(view==='case')showCase();else if(draft)edit();else library();
 }
 function library(){
  const card=e('section',null,{className:'card'});card.append(e('h2','Шаблоны'),group(b('Создать шаблон',add,true)));
- for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t])))));card.append(row)}
- if(!s.templates.length)card.append(e('p','Например: «Ринопластика».'));
+ for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{previewMode=false;draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t])))));card.append(row)}
+ if(!s.templates.length)card.append(e('p','Создайте первый шаблон. Например: «Ринопластика».',{className:'empty-hint'}));
  out.append(card)
 }
+const cleanItems=items=>items.filter(x=>norm(x.name)).map(x=>({...x,name:x.name.trim()}));
+const wordRows=rows=>rows.map(r=>({name:r.conflict?'Уточнить: '+r.name:r.name,quantity:quantityText(r),detail:legacyDetail(r)}));
+function previewRows(template){
+ return wordRows(checklistRows([{...template,items:cleanItems(template.items)}]));
+}
 function edit(){
- const sec=e('section',null,{className:'card'}),form=e('form');
- sec.append(e('h2',s.templates.some(t=>t.id===draft.id)?'Редактировать шаблон':'Создать шаблон'));
- const title=e('input',null,{type:'text',value:draft.name,maxLength:150,required:true,placeholder:'Например: Ринопластика',oninput:ev=>draft.name=ev.target.value});
- const label=e('label','Название шаблона',{className:'field'});label.append(title);form.append(label);
+ const sec=e('section',null,{className:'template-editor'}),form=e('form',null,{className:'card editor-form',id:'template-fields'});
+ const editing=s.templates.some(t=>t.id===draft.id);
+ const heading=e('div',null,{className:'editor-heading'});
+ heading.append(e('h2',editing?'Редактировать шаблон':'Создать шаблон'));
+ const layout=e('div',null,{className:'editor-layout'});
+ const review=e('aside',null,{className:'card word-preview',id:'word-preview'});
+ review.setAttribute('aria-labelledby','word-preview-title');
+ const previewHeader=e('h3','Как будет в Word',{id:'word-preview-title'});
+ const paper=e('div',null,{className:'paper-a4'});
+ const paperName=e('p',null,{className:'paper-name'});
+ const paperLines=e('div',null,{className:'paper-lines'});
+ paper.append(e('p','Чек-лист подготовки',{className:'paper-title'}),paperName,paperLines);
+ review.append(previewHeader,e('p','А4 · пустые квадраты для отметок от руки',{className:'preview-caption'}),paper);
+ function updatePreview(){
+  const name=label({...draft,name:draft.name.trim()});
+  paperName.textContent=name||'Название шаблона';
+  paperName.classList.toggle('is-placeholder',!name);
+  paperLines.replaceChildren();
+  const rows=previewRows(draft);
+  if(!rows.length){
+   paperLines.append(e('p','Здесь появятся пункты шаблона',{className:'paper-empty'}));return;
+  }
+  for(const r of rows){
+   const name=e('span',r.name,{className:'paper-item'});
+   if(r.detail)name.append(e('small',r.detail));
+   const box=e('span',null,{className:'paper-square'});box.setAttribute('aria-hidden','true');
+   const row=e('div',null,{className:'paper-line'});
+   row.append(name,e('span',r.quantity,{className:'paper-quantity'}),box);
+   paperLines.append(row);
+  }
+ }
+ const toggle=b('',()=>{previewMode=!previewMode;syncPreviewMode()},true);
+ toggle.classList.add('preview-toggle');toggle.setAttribute('aria-controls','word-preview');
+ function syncPreviewMode(){
+  layout.dataset.preview=String(previewMode);
+  toggle.textContent=previewMode?'Вернуться к редактированию':'Предпросмотр Word';
+  toggle.setAttribute('aria-expanded',String(previewMode));
+ }
+ heading.append(toggle);syncPreviewMode();
+ const title=e('input',null,{type:'text',value:draft.name,maxLength:150,required:true,placeholder:'Например: Ринопластика',oninput:ev=>{draft.name=ev.target.value;updatePreview()}});
+ const titleField=e('label','Название шаблона',{className:'field'});titleField.append(title);form.append(titleField);
  if(draft.surgeon||draft.venue)form.append(e('small',[draft.surgeon,draft.venue].filter(Boolean).join(' · ')));
+ const rowIntro=e('div',null,{className:'rows-intro'});
+ rowIntro.append(e('h3','Пункты'),e('small','Количество можно оставить пустым.'));
+ form.append(rowIntro);
  const rows=e('div',null,{className:'editor'});
  for(const [i,x] of draft.items.entries()){
-  const row=e('div',null,{className:'editor-row'}),input=e('input',null,{type:'text',value:x.name,maxLength:150,placeholder:'Что подготовить или сделать',oninput:ev=>x.name=ev.target.value});
+  const row=e('div',null,{className:'editor-row'}),input=e('input',null,{type:'text',value:x.name,maxLength:150,placeholder:'Что подготовить или сделать',oninput:ev=>{x.name=ev.target.value;updatePreview()}});
   input.setAttribute('aria-label','Пункт '+(i+1));
   const count=e('output',quantityText(x),{className:'quantity'});count.setAttribute('aria-label','Количество для пункта '+(i+1));count.setAttribute('aria-live','polite');
-  const step=(delta)=>{x.qty=nextQuantity(x.qty,delta);count.textContent=quantityText(x)};
+  const step=(delta)=>{x.qty=nextQuantity(x.qty,delta);count.textContent=quantityText(x);updatePreview()};
   const minus=b('−',()=>step(-1)),plus=b('+',()=>step(1)),del=b('×',()=>{draft.items.splice(i,1);if(!draft.items.length)draft.items.push(blank());render()});
   minus.setAttribute('aria-label','Уменьшить количество для пункта '+(i+1));plus.setAttribute('aria-label','Увеличить количество для пункта '+(i+1));del.setAttribute('aria-label','Удалить пункт '+(i+1));
   row.append(input,e('div',null,{className:'counter'}));row.lastChild.append(minus,count,plus,del);rows.append(row);
  }
  const release=()=>{s.pick=s.pick.filter(z=>z!==draft.id);s.done={}};
  const commands=group(e('button','Сохранить',{type:'submit',className:'primary'}),b('Отмена',()=>{draft=null;render()}));
- if(s.templates.some(t=>t.id===draft.id))commands.append(b('Удалить шаблон',()=>{if(confirm('Удалить этот шаблон?')){s.templates=s.templates.filter(t=>t.id!==draft.id);release();draft=null;save();render()}}));
- form.append(rows,b('+ Добавить строку',()=>{draft.items.push(blank());render();out.querySelector('.editor-row:last-child input')?.focus()}),commands);
+ if(editing)commands.append(b('Удалить шаблон',()=>{if(confirm('Удалить этот шаблон?')){s.templates=s.templates.filter(t=>t.id!==draft.id);release();draft=null;save();render()}}));
+ const addLine=b('+ Добавить строку',()=>{draft.items.push(blank());render();out.querySelector('.editor-row:last-child input')?.focus()});
+ addLine.classList.add('add-line');commands.classList.add('editor-actions');
+ form.append(rows,addLine,commands);
  form.onsubmit=event=>{
-  event.preventDefault();const rows=draft.items.filter(x=>norm(x.name)).map(x=>({...x,name:x.name.trim()}));
+  event.preventDefault();const rows=cleanItems(draft.items);
   if(!norm(draft.name)||!rows.length){say('Введите название шаблона и хотя бы одну строку.');return}
   draft.name=draft.name.trim();draft.items=rows;
   const a=s.templates.findIndex(t=>t.id===draft.id);
   if(a<0)s.templates.push(draft);else{s.templates[a]=draft;s.done={}}
   draft=null;if(save())say('Шаблон сохранён.');render();
  };
- sec.append(form);out.append(sec);
+ updatePreview();layout.append(form,review);sec.append(heading,layout);out.append(sec);
 }
 function downloadWord(title,rows){
  let url;
  try{
-  const bytes=OperCheckWord.create(title,rows.map(r=>({name:r.conflict?'Уточнить: '+r.name:r.name,quantity:quantityText(r),detail:legacyDetail(r)})));
+  const bytes=OperCheckWord.create(title,wordRows(rows));
   url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
   const filename=title.replace(/[<>:"/\\|?*\u0000-\u001F]/g,' ').trim().replace(/[. ]+$/,'').slice(0,90)||'Подготовка к операции';
   const link=e('a',null,{href:url,download:filename+'.docx'});
