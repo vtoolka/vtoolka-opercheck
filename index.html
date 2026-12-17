@@ -134,13 +134,13 @@ function render(){
 function library(){
  const card=e('section',null,{className:'card'});card.append(e('h2','Шаблоны'),group(b('Создать шаблон',add,true)));
  for(const t of s.templates){const row=e('div',null,{className:'entry'});row.append(e('strong',label(t)),e('small',t.items.length+' пунктов'),group(b('Редактировать',()=>{draft=clone(t);render()}),b('Скачать Word',()=>downloadWord(label(t),checklistRows([t])))));card.append(row)}
- if(!s.templates.length)card.append(e('p','Сохранённых шаблонов пока нет.'));
+ if(!s.templates.length)card.append(e('p','Например: «Ринопластика».'));
  out.append(card)
 }
 function edit(){
  const sec=e('section',null,{className:'card'}),form=e('form');
  sec.append(e('h2',s.templates.some(t=>t.id===draft.id)?'Редактировать шаблон':'Создать шаблон'));
- const title=e('input',null,{type:'text',value:draft.name,maxLength:150,required:true,oninput:ev=>draft.name=ev.target.value});
+ const title=e('input',null,{type:'text',value:draft.name,maxLength:150,required:true,placeholder:'Например: Ринопластика',oninput:ev=>draft.name=ev.target.value});
  const label=e('label','Название шаблона',{className:'field'});label.append(title);form.append(label);
  if(draft.surgeon||draft.venue)form.append(e('small',[draft.surgeon,draft.venue].filter(Boolean).join(' · ')));
  const rows=e('div',null,{className:'editor'});
@@ -203,6 +203,43 @@ function showCase(){
  }
  out.append(sec)
 }
+function showImport(){
+ const prefix='#templates=';
+ if(!location.hash.startsWith(prefix))return;
+ const clear=()=>history.replaceState(null,'',location.pathname+location.search);
+ const raw=location.hash.slice(prefix.length);
+ let templates;
+ try{
+  if(!/^[A-Za-z0-9_-]{1,18000}$/.test(raw))throw Error();
+  const bytes=Uint8Array.from(atob(raw.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+  const payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(!Array.isArray(payload)||!payload.length||payload.length>12)throw Error();
+  const names=new Set();
+  templates=payload.map(t=>{
+   if(typeof t?.name!=='string'||!t.name.trim()||t.name.length>150||names.has(norm(t.name))||!Array.isArray(t.items)||!t.items.length||t.items.length>80)throw Error();
+   names.add(norm(t.name));
+   return {id:uid(),name:t.name.trim(),items:t.items.map(name=>{
+    if(typeof name!=='string'||!name.trim()||name.length>150)throw Error();
+    return {...blank(),name:name.trim()};
+   })};
+  });
+ }catch{clear();say('Ссылка на шаблоны повреждена.');return}
+ const pane=e('section',null,{className:'card no-print'});
+ pane.append(e('h2','Добавить шаблоны из ссылки'),e('p','Они сохранятся только в этом браузере. Шаблоны с такими же названиями не будут заменены.'));
+ for(const t of templates){
+  const ul=e('ul');for(const x of t.items)ul.append(e('li',x.name));
+  pane.append(e('strong',t.name),ul);
+ }
+ pane.append(group(b('Добавить в мои шаблоны',()=>{
+  const fresh=templates.filter(t=>!s.templates.some(x=>norm(x.name)===norm(t.name)));
+  const previous=s.templates;s.templates=[...previous,...fresh];
+  if(!save()){s.templates=previous;return}
+  pane.remove();clear();draft=null;go('library');
+  say(!fresh.length?'Такие шаблоны уже есть. Ничего не заменено.':fresh.length===templates.length?'Шаблоны добавлены.':'Новые шаблоны добавлены. Совпадающие по названию не заменены.');
+ },true),b('Не добавлять',()=>{pane.remove();clear()})));
+ out.before(pane);
+}
 render();
+showImport();
 })();
 </script></body></html>
