@@ -4,7 +4,7 @@ const {norm,nextQuantity,quantityText,checklistRows,legacyDetail}=OperCheck;
 const $=id=>document.getElementById(id), out=$('view'), msg=$('msg'), key='vtoolka-opercheck-v1';
 const clone=x=>JSON.parse(JSON.stringify(x)), uid=()=>crypto.randomUUID?.()??Math.random().toString(36).slice(2)+Date.now();
 const blank=()=>({id:uid(),name:'',qty:''});
-let s={templates:[],pick:[],done:{}}, view='case', draft=null, previewMode=false;
+let s={templates:[],pick:[],done:{}}, view='case', draft=null, previewMode=false, previewZoom='100';
 try{const x=JSON.parse(localStorage.getItem(key));if(x&&Array.isArray(x.templates)&&Array.isArray(x.pick)&&x.done)s=x}catch{say('Хранилище браузера недоступно.')}
 if(s.templates.some(t=>t.demo===true)){
  const ids=new Set(s.templates.filter(t=>t.demo===true).map(t=>t.id));
@@ -55,7 +55,20 @@ function edit(){
  const paperName=e('p',null,{className:'paper-name'});
  const paperLines=e('div',null,{className:'paper-lines'});
  paper.append(e('p','Чек-лист подготовки',{className:'paper-title'}),paperName,paperLines);
- review.append(previewHeader,e('p','А4 · пустые квадраты для отметок от руки',{className:'preview-caption'}),paper);
+ const viewport=e('div',null,{className:'paper-viewport',tabIndex:0});
+ viewport.setAttribute('aria-label','Лист А4, область прокрутки');
+ viewport.append(paper);
+ const zoom=e('select',null,{className:'preview-zoom'});
+ const zoomLabel=e('label','Масштаб',{className:'preview-scale'});
+ for(const [value,text] of [['100','По ширине'],['125','125%'],['150','150%'],['200','200%']]){
+  zoom.append(e('option',text,{value}));
+ }
+ zoom.value=previewZoom;
+ function scalePaper(){paper.style.width=previewZoom+'%';paper.style.padding=(6*Number(previewZoom)/100)+'% '+(9*Number(previewZoom)/100)+'%'}
+ zoom.onchange=()=>{previewZoom=zoom.value;scalePaper();viewport.scrollLeft=0};scalePaper();
+ zoomLabel.append(zoom);
+ const tools=e('div',null,{className:'preview-tools'});tools.append(previewHeader,zoomLabel);
+ review.append(tools,e('p','А4 · пустые квадраты для отметок от руки',{className:'preview-caption'}),viewport);
  function updatePreview(){
   const name=label({...draft,name:draft.name.trim()});
   paperName.textContent=name||'Название шаблона';
